@@ -2,6 +2,7 @@
   "name": "ai-facilitator-monorepo",
   "private": true,
   "version": "1.0.0",
+  "packageManager": "pnpm@10.34.10",
   "workspaces": [
     "server",
     "client"
