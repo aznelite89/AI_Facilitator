@@ -1,5 +1,13 @@
 import axios from "axios"
 
+import {
+  GEMINI_MIN_ATTEMPT_MS,
+  GEMINI_RETRY_DELAYS_MS,
+  GEMINI_RETRYABLE_STATUSES,
+  GEMINI_TIMEOUT_MS,
+} from "../constants/gemini.js"
+import { withRetry } from "../utils/retry.js"
+
 const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash"
 
 export async function callGemini(prompt) {
@@ -15,9 +23,10 @@ export async function callGemini(prompt) {
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`
 
-  let res
-  try {
-    res = await axios.post(
+  const deadline = Date.now() + GEMINI_TIMEOUT_MS
+
+  const sendRequest = () =>
+    axios.post(
       url,
       {
         contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -32,9 +41,25 @@ export async function callGemini(prompt) {
           "Content-Type": "application/json",
           "x-goog-api-key": GEMINI_API_KEY,
         },
-        timeout: 20000,
+        timeout: deadline - Date.now(),
       }
     )
+
+  const shouldRetry = (e, delayMs) => {
+    const status = e.response?.status
+    const hasTime = Date.now() + delayMs + GEMINI_MIN_ATTEMPT_MS <= deadline
+    if (!GEMINI_RETRYABLE_STATUSES.has(status) || !hasTime) return false
+
+    console.warn(`[gemini] got ${status}, retrying in ${delayMs}ms`)
+    return true
+  }
+
+  let res
+  try {
+    res = await withRetry(sendRequest, {
+      delaysMs: GEMINI_RETRY_DELAYS_MS,
+      shouldRetry,
+    })
   } catch (e) {
     const status = e.response?.status || 502
     const message =
